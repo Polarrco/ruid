@@ -17,6 +17,10 @@
     "index.js"
   ],
   "packageManager": "npm@11.17.0",
+  "engines": {
+    "node": ">=26 <27",
+    "npm": ">=11.10.0"
+  },
   "scripts": {
     "build": "rm -rf dist && tsc -p .",
     "watch": "tsc --watch --preserveWatchOutput -p .",
