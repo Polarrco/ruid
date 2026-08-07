@@ -1,0 +1,59 @@
+name: Dependabot patch classification
+
+on:
+  pull_request_target:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  dependabot:
+    name: Classify patch update
+    if: >-
+      github.actor == 'dependabot[bot]' &&
+      github.triggering_actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Read Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@d7267f607e9d3fb96fc2fbe83e0af444713e90b7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Capture classification
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          head_sha="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}" --jq '.head.sha')"
+          jq -n \
+            --argjson pr_number "${PR_NUMBER}" \
+            --arg head_sha "${head_sha}" \
+            --arg update_type "${UPDATE_TYPE}" \
+            '{
+              pr_number: $pr_number,
+              head_sha: $head_sha,
+              eligible: ($update_type == "version-update:semver-patch")
+            }' > dependabot-patch.json
+
+      - name: Upload classification
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: dependabot-patch-metadata
+          path: dependabot-patch.json
+          if-no-files-found: error
+          retention-days: 1

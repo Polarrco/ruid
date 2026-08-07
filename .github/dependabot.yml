@@ -1,13 +1,33 @@
 version: 2
-updates:
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
 
-  - package-ecosystem: github-actions
-    directory: /
+multi-ecosystem-groups:
+  routine-dependency-refresh:
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: "monthly"
+      time: "09:00"
+      timezone: "America/New_York"
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    patterns:
+      - "*"
+    multi-ecosystem-group: "routine-dependency-refresh"
+    cooldown:
+      default-days: 5
+    versioning-strategy: "increase-if-necessary"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    patterns:
+      - "*"
+    multi-ecosystem-group: "routine-dependency-refresh"
+    cooldown:
+      default-days: 5

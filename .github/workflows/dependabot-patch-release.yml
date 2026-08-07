@@ -1,0 +1,155 @@
+name: Dependabot patch release preparation
+
+on:
+  workflow_run:
+    workflows:
+      - Dependabot patch classification
+    types:
+      - completed
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    name: Prepare patch release
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request_target' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.triggering_actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download classification
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: >-
+          gh run download "${RUN_ID}" --repo "${REPOSITORY}"
+          --name dependabot-patch-metadata --dir classification
+
+      - name: Read classification
+        id: classification
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          metadata=classification/dependabot-patch.json
+          jq -e '
+            (.pr_number | type == "number" and . > 0 and . == floor) and
+            (.head_sha | type == "string" and test("^[0-9a-f]{40}$")) and
+            (.eligible | type == "boolean")
+          ' "${metadata}" > /dev/null
+
+          {
+            echo "pr_number=$(jq -r '.pr_number' "${metadata}")"
+            echo "head_sha=$(jq -r '.head_sha' "${metadata}")"
+            echo "eligible=$(jq -r '.eligible' "${metadata}")"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Verify current pull request
+        id: pull_request
+        if: steps.classification.outputs.eligible == 'true'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          EXPECTED_HEAD_SHA: ${{ steps.classification.outputs.head_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.classification.outputs.pr_number }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          pr_json="$(gh api "repos/${REPOSITORY}/pulls/${PR_NUMBER}")"
+          jq -e \
+            --arg default_branch "${DEFAULT_BRANCH}" \
+            --arg expected_head_sha "${EXPECTED_HEAD_SHA}" \
+            --arg repository "${REPOSITORY}" \
+            '
+              .state == "open" and
+              .draft == false and
+              .user.login == "dependabot[bot]" and
+              .base.ref == $default_branch and
+              .base.repo.full_name == $repository and
+              .head.repo.full_name == $repository and
+              (.head.ref | startswith("dependabot/")) and
+              .head.sha == $expected_head_sha
+            ' <<< "${pr_json}" > /dev/null
+          echo "head_ref=$(jq -r '.head.ref' <<< "${pr_json}")" >> "${GITHUB_OUTPUT}"
+
+      - name: Check dependency file boundary
+        id: files
+        if: steps.classification.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.classification.outputs.pr_number }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          eligible=true
+          file_count=0
+          while IFS= read -r file; do
+            file_count=$((file_count + 1))
+            case "${file}" in
+              package.json|*/package.json|package-lock.json|*/package-lock.json)
+                ;;
+              *)
+                eligible=false
+                printf 'Manual review required for %s\n' "${file}"
+                ;;
+            esac
+          done < <(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename')
+
+          if [[ "${file_count}" -eq 0 ]]; then
+            eligible=false
+          fi
+          echo "eligible=${eligible}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check out the classified Dependabot commit
+        if: steps.files.outputs.eligible == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          ref: ${{ steps.classification.outputs.head_sha }}
+
+      - name: Include a patch release in the update
+        id: release
+        if: steps.files.outputs.eligible == 'true'
+        env:
+          BASE_REF: ${{ github.event.repository.default_branch }}
+          HEAD_REF: ${{ steps.pull_request.outputs.head_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git fetch --no-tags origin "${BASE_REF}"
+          base_version="$(git show "origin/${BASE_REF}:package.json" | jq -r .version)"
+          current_version="$(jq -r .version package.json)"
+
+          if [[ "${current_version}" == "${base_version}" ]]; then
+            npm version patch --ignore-scripts --no-git-tag-version
+            release_version="$(jq -r .version package.json)"
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json package-lock.json
+            git commit -m "chore(release): prepare v${release_version}"
+            git push origin "HEAD:${HEAD_REF}"
+          else
+            echo "Patch version is already included in this pull request."
+          fi
+
+          echo "head_sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
+
+      - name: Enable squash auto-merge
+        if: steps.files.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.release.outputs.head_sha }}
+          PR_URL: https://github.com/${{ github.repository }}/pull/${{ steps.classification.outputs.pr_number }}
+        run: gh pr merge "${PR_URL}" --auto --squash --match-head-commit "${HEAD_SHA}"

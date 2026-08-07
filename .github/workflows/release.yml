@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+    branches:
+      - master
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  release:
+    name: Publish GitHub release
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the tested commit
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Determine whether this version is unreleased
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          version="$(jq -r .version package.json)"
+          echo "value=${version}" >> "${GITHUB_OUTPUT}"
+
+          if git show-ref --verify --quiet "refs/tags/${version}"; then
+            echo "unreleased=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "unreleased=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Create GitHub release
+        if: steps.version.outputs.unreleased == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.version.outputs.value }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: >-
+          gh release create "${RELEASE_VERSION}"
+          --target "${TARGET_SHA}"
+          --title "${RELEASE_VERSION}"
+          --generate-notes
