@@ -16,6 +16,7 @@ jobs:
   dependabot:
     name: Classify patch update
     if: >-
+      github.actor == 'dependabot[bot]' &&
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.base.ref == github.event.repository.default_branch &&
       github.event.pull_request.draft == false
@@ -61,10 +62,10 @@ jobs:
           git commit -m "chore(release): prepare v${release_version}"
           git push origin "HEAD:${HEAD_REF}"
 
-      - name: Approve patch-only update
+      - name: Approve patch-only update as dependency code owner
         if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.POLARR_BOT_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: gh pr review --approve "${PR_URL}"
 
