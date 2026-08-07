@@ -1,4 +1,4 @@
-name: Dependabot patch approval
+name: Dependabot patch release preparation
 
 on:
   workflow_run:
@@ -13,8 +13,8 @@ permissions:
   pull-requests: write
 
 jobs:
-  approve:
-    name: Verify and approve patch update
+  prepare:
+    name: Prepare patch release
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request_target' &&
@@ -100,7 +100,7 @@ jobs:
                 ;;
               *)
                 eligible=false
-                printf 'Manual code-owner review required for %s\n' "${file}"
+                printf 'Manual review required for %s\n' "${file}"
                 ;;
             esac
           done < <(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename')
@@ -146,29 +146,10 @@ jobs:
 
           echo "head_sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
 
-      - name: Approve as dependency code owner
-        if: steps.files.outputs.eligible == 'true'
-        env:
-          COMMIT_ID: ${{ steps.release.outputs.head_sha }}
-          GH_TOKEN: ${{ secrets.POLARR_BOT_TOKEN }}
-          PR_NUMBER: ${{ steps.classification.outputs.pr_number }}
-          REPOSITORY: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [[ -z "${GH_TOKEN}" ]]; then
-            echo "::error::POLARR_BOT_TOKEN is not configured."
-            exit 1
-          fi
-          gh api --method POST \
-            "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
-            -f event=APPROVE \
-            -f commit_id="${COMMIT_ID}"
-
       - name: Enable squash auto-merge
         if: steps.files.outputs.eligible == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.release.outputs.head_sha }}
           PR_URL: https://github.com/${{ github.repository }}/pull/${{ steps.classification.outputs.pr_number }}
-        run: gh pr merge --auto --squash "${PR_URL}"
+        run: gh pr merge "${PR_URL}" --auto --squash --match-head-commit "${HEAD_SHA}"

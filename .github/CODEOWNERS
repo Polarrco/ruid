@@ -1,5 +1,1 @@
 * @albertbrzeczko-pixieset
-
-# Dependency updates may be approved by a human owner or the automation account.
-**/package.json      @albertbrzeczko-pixieset @polarr-bot
-**/package-lock.json @albertbrzeczko-pixieset @polarr-bot
