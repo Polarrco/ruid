@@ -145,11 +145,3 @@ jobs:
           fi
 
           echo "head_sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
-
-      - name: Enable squash auto-merge
-        if: steps.files.outputs.eligible == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ steps.release.outputs.head_sha }}
-          PR_URL: https://github.com/${{ github.repository }}/pull/${{ steps.classification.outputs.pr_number }}
-        run: gh pr merge "${PR_URL}" --auto --squash --match-head-commit "${HEAD_SHA}"
