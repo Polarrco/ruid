@@ -16,6 +16,11 @@ updates:
     patterns:
       - "*"
     multi-ecosystem-group: "routine-dependency-refresh"
+    groups:
+      security-updates:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
     cooldown:
       default-days: 5
     versioning-strategy: "increase-if-necessary"
@@ -29,5 +34,10 @@ updates:
     patterns:
       - "*"
     multi-ecosystem-group: "routine-dependency-refresh"
+    groups:
+      security-updates:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
     cooldown:
       default-days: 5
